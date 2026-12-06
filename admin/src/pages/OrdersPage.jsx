@@ -35,9 +35,13 @@ function OrderModal({ order, onClose, onUpdate }) {
   const [status, setStatus] = useState(currentStatus);
   const [tracking, setTracking] = useState(order.trackingNumber || '');
   const [loading, setLoading] = useState(false);
+  const [shipLoading, setShipLoading] = useState(false);
+  const [manualLoading, setManualLoading] = useState(false);
 
   const isTerminal = currentStatus === 'cancelled' || currentStatus === 'delivered' || currentStatus === 'returned';
   const hasChanged = status !== currentStatus || tracking !== (order.trackingNumber || '');
+  const fulfillmentMethod = order.fulfillmentMethod || 'pending';
+  const canChooseFulfillment = fulfillmentMethod !== 'shiprocket' && !isTerminal;
 
   const handleUpdate = async () => {
     if (!hasChanged) return;
@@ -50,6 +54,32 @@ function OrderModal({ order, onClose, onUpdate }) {
       toast.error(err.response?.data?.message || 'Update failed');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleShipViaShiprocket = async () => {
+    setShipLoading(true);
+    try {
+      await api.post(`/orders/${order._id}/ship-via-shiprocket`);
+      toast.success('Order sent to Shiprocket');
+      onUpdate();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send to Shiprocket');
+    } finally {
+      setShipLoading(false);
+    }
+  };
+
+  const handleMarkManual = async () => {
+    setManualLoading(true);
+    try {
+      await api.post(`/orders/${order._id}/mark-manual`);
+      toast.success('Order marked for manual fulfillment');
+      onUpdate();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to mark as manual');
+    } finally {
+      setManualLoading(false);
     }
   };
 
@@ -162,6 +192,80 @@ function OrderModal({ order, onClose, onUpdate }) {
               ))}
             </div>
           </div>
+
+          {/* Fulfillment: Shiprocket vs Manual */}
+          {!isTerminal && (
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-100">
+              <h4 className="font-jost text-[10px] tracking-wider uppercase text-gray-400 mb-3 flex items-center gap-1.5">
+                <Truck className="w-3 h-3" /> Fulfillment
+              </h4>
+              {fulfillmentMethod === 'shiprocket' ? (
+                <div className="flex items-center gap-2">
+                  <span className="font-jost text-[10px] tracking-wide uppercase px-2.5 py-1 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                    Sent to Shiprocket
+                  </span>
+                  {order.shiprocketOrderId && (
+                    <span className="font-karla text-xs text-gray-500 font-mono">#{order.shiprocketOrderId}</span>
+                  )}
+                </div>
+              ) : fulfillmentMethod === 'manual' ? (
+                <div className="flex items-center gap-2">
+                  <span className="font-jost text-[10px] tracking-wide uppercase px-2.5 py-1 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                    Manual Fulfillment
+                  </span>
+                  {canChooseFulfillment && (
+                    <button
+                      onClick={handleShipViaShiprocket}
+                      disabled={shipLoading}
+                      className="btn-secondary text-xs disabled:opacity-50"
+                    >
+                      {shipLoading ? 'Sending...' : 'Send to Shiprocket instead'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <button
+                    onClick={handleShipViaShiprocket}
+                    disabled={shipLoading || manualLoading}
+                    className="btn-primary flex-1 text-xs disabled:opacity-50"
+                  >
+                    {shipLoading ? 'Sending...' : 'Send to Shiprocket'}
+                  </button>
+                  <button
+                    onClick={handleMarkManual}
+                    disabled={shipLoading || manualLoading}
+                    className="btn-secondary flex-1 text-xs disabled:opacity-50"
+                  >
+                    {manualLoading ? 'Saving...' : 'Manual'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Shipment Tracking Timeline (from Shiprocket webhook events) */}
+          {order.shipmentEvents?.length > 0 && (
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-100">
+              <h4 className="font-jost text-[10px] tracking-wider uppercase text-gray-400 mb-3 flex items-center gap-1.5">
+                <Truck className="w-3 h-3" /> Shipment Tracking
+                {order.courierName && <span className="normal-case text-gray-400">· {order.courierName}</span>}
+              </h4>
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {[...order.shipmentEvents].reverse().map((ev, i) => (
+                  <div key={i} className="flex items-start gap-2 text-xs">
+                    <span className="font-jost text-gray-400 shrink-0 w-32">
+                      {new Date(ev.occurredAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <div>
+                      <span className="font-karla font-medium text-gray-800">{ev.status}</span>
+                      {ev.location && <span className="font-karla text-gray-500"> — {ev.location}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Price Breakdown */}
           <div className="bg-gray-50 rounded-lg p-4 border border-gray-100 space-y-2">

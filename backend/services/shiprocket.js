@@ -96,4 +96,36 @@ async function cancelShiprocketOrder(shiprocketOrderIds) {
   return data;
 }
 
-module.exports = { createShiprocketOrder, generateAWB, requestPickup, trackShipment, cancelShiprocketOrder };
+// Shiprocket's status vocabulary -> our Order.orderStatus enum
+const STATUS_MAP = {
+  'NEW': 'processing',
+  'INVOICED': 'processing',
+  'READY TO SHIP': 'processing',
+  'PICKUP SCHEDULED': 'processing',
+  'PICKUP GENERATED': 'processing',
+  'PICKUP QUEUED': 'processing',
+  'PICKUP RESCHEDULED': 'processing',
+  'MANIFEST GENERATED': 'processing',
+  'PICKED UP': 'shipped',
+  'SHIPPED': 'shipped',
+  'IN TRANSIT': 'shipped',
+  'OUT FOR DELIVERY': 'shipped',
+  'REACHED AT DESTINATION HUB': 'shipped',
+  'DELIVERED': 'delivered',
+  'CANCELED': 'cancelled',
+  'CANCELLED': 'cancelled',
+  'RTO INITIATED': 'returned',
+  'RTO IN TRANSIT': 'returned',
+  'RTO DELIVERED': 'returned',
+  'RTO': 'returned',
+};
+
+function mapOrderStatus(shiprocketStatus) {
+  if (!shiprocketStatus) return null;
+  return STATUS_MAP[String(shiprocketStatus).trim().toUpperCase()] || null;
+}
+
+module.exports = {
+  createShiprocketOrder, generateAWB, requestPickup, trackShipment, cancelShiprocketOrder,
+  mapOrderStatus,
+};

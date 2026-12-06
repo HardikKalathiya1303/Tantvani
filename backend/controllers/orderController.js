@@ -142,7 +142,6 @@ exports.updateOrderStatus = async (req, res) => {
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
 
-  const prevStatus = order.orderStatus;
   order.orderStatus = req.body.status;
   if (req.body.trackingNumber) order.trackingNumber = req.body.trackingNumber;
   if (req.body.status === 'delivered') {
@@ -151,44 +150,127 @@ exports.updateOrderStatus = async (req, res) => {
   }
   await order.save();
 
-  // Auto-create Shiprocket shipment when moving to processing
-  if (
-    req.body.status === 'processing' &&
-    prevStatus !== 'processing' &&
-    !order.shiprocketOrderId &&
-    process.env.SHIPROCKET_EMAIL &&
-    process.env.SHIPROCKET_PASSWORD
-  ) {
-    try {
-      const srData = await shiprocket.createShiprocketOrder(order);
-      if (srData.order_id) {
-        order.shiprocketOrderId = String(srData.order_id);
-        if (srData.shipment_id) {
-          order.shiprocketShipmentId = String(srData.shipment_id);
-          // Auto-assign AWB
-          try {
-            const awbData = await shiprocket.generateAWB(srData.shipment_id);
-            const awb = awbData?.response?.data?.awb_code;
-            const courier = awbData?.response?.data?.courier_name;
-            if (awb) {
-              order.awbCode = awb;
-              order.trackingNumber = awb;
-            }
-            if (courier) order.courierName = courier;
-            // Request pickup
-            await shiprocket.requestPickup(srData.shipment_id);
-          } catch (awbErr) {
-            console.error('Shiprocket AWB error:', awbErr.message);
-          }
-        }
-        await order.save();
-      }
-    } catch (srErr) {
-      console.error('Shiprocket order creation error:', srErr.response?.data || srErr.message);
-    }
+  res.json({ success: true, order });
+};
+
+// Admin clicks "Send to Shiprocket" — explicitly pushes this one order to Shiprocket
+exports.shipViaShiprocket = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+
+  if (order.fulfillmentMethod === 'shiprocket' && order.shiprocketOrderId) {
+    return res.status(400).json({ success: false, message: 'Order already sent to Shiprocket' });
+  }
+  if (['cancelled', 'returned'].includes(order.orderStatus)) {
+    return res.status(400).json({ success: false, message: `Cannot ship a ${order.orderStatus} order` });
+  }
+  if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
+    return res.status(500).json({ success: false, message: 'Shiprocket credentials not configured on server' });
   }
 
-  res.json({ success: true, order });
+  try {
+    const srData = await shiprocket.createShiprocketOrder(order);
+    if (!srData.order_id) {
+      return res.status(502).json({ success: false, message: 'Shiprocket did not return an order id' });
+    }
+
+    order.shiprocketOrderId = String(srData.order_id);
+    order.fulfillmentMethod = 'shiprocket';
+    if (['pending', 'confirmed'].includes(order.orderStatus)) {
+      order.orderStatus = 'processing';
+    }
+
+    if (srData.shipment_id) {
+      order.shiprocketShipmentId = String(srData.shipment_id);
+      try {
+        const awbData = await shiprocket.generateAWB(srData.shipment_id);
+        const awb = awbData?.response?.data?.awb_code;
+        const courier = awbData?.response?.data?.courier_name;
+        if (awb) {
+          order.awbCode = awb;
+          order.trackingNumber = awb;
+        }
+        if (courier) order.courierName = courier;
+        await shiprocket.requestPickup(srData.shipment_id);
+      } catch (awbErr) {
+        console.error('Shiprocket AWB/pickup error:', awbErr.response?.data || awbErr.message);
+      }
+    }
+
+    await order.save();
+    res.json({ success: true, message: 'Order sent to Shiprocket', order });
+  } catch (srErr) {
+    console.error('Shiprocket order creation error:', srErr.response?.data || srErr.message);
+    res.status(502).json({
+      success: false,
+      message: srErr.response?.data?.message || 'Failed to create Shiprocket order',
+    });
+  }
+};
+
+// Admin clicks "Manual" — just records that this order is being fulfilled outside Shiprocket
+exports.markManualFulfillment = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+
+  if (order.fulfillmentMethod === 'shiprocket') {
+    return res.status(400).json({ success: false, message: 'Order already sent to Shiprocket, cannot switch to manual' });
+  }
+
+  order.fulfillmentMethod = 'manual';
+  if (req.body.trackingNumber) order.trackingNumber = req.body.trackingNumber;
+  if (req.body.courierName) order.courierName = req.body.courierName;
+  await order.save();
+
+  res.json({ success: true, message: 'Order marked for manual fulfillment', order });
+};
+
+// Shiprocket pushes shipment status updates here — instant status sync, no polling needed
+exports.shiprocketWebhook = async (req, res) => {
+  const incomingToken = req.headers['x-api-key'] || req.headers['x-webhook-token'];
+  if (!process.env.SHIPROCKET_WEBHOOK_SECRET || incomingToken !== process.env.SHIPROCKET_WEBHOOK_SECRET) {
+    return res.status(401).json({ success: false, message: 'Invalid webhook token' });
+  }
+
+  const payload = req.body || {};
+  const shiprocketOrderId = payload.order_id ? String(payload.order_id) : null;
+  const awb = payload.awb || payload.awb_code;
+  const rawStatus = payload.current_status || payload.shipment_status || payload.status;
+
+  if (!shiprocketOrderId && !awb) {
+    return res.status(400).json({ success: false, message: 'Missing order_id/awb in payload' });
+  }
+
+  const order = shiprocketOrderId
+    ? await Order.findOne({ shiprocketOrderId })
+    : await Order.findOne({ awbCode: awb });
+
+  if (!order) {
+    return res.status(404).json({ success: false, message: 'Order not found for this shipment' });
+  }
+
+  const mappedStatus = shiprocket.mapOrderStatus(rawStatus);
+  if (mappedStatus && !['cancelled', 'returned'].includes(order.orderStatus)) {
+    order.orderStatus = mappedStatus;
+    if (mappedStatus === 'delivered' && !order.isDelivered) {
+      order.isDelivered = true;
+      order.deliveredAt = new Date();
+    }
+  }
+  if (rawStatus) order.shiprocketStatus = rawStatus;
+  if (awb && !order.awbCode) order.awbCode = awb;
+  if (payload.courier_name) order.courierName = payload.courier_name;
+
+  order.shipmentEvents.push({
+    status: rawStatus,
+    description: payload.status_detail || payload.scan_detail || '',
+    location: payload.location || payload.current_location || '',
+    occurredAt: new Date(),
+    raw: payload,
+  });
+
+  await order.save();
+  res.json({ success: true });
 };
 
 exports.trackOrder = async (req, res) => {

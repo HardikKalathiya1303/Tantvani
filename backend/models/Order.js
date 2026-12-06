@@ -46,10 +46,23 @@ const orderSchema = new mongoose.Schema({
   isDelivered: { type: Boolean, default: false },
   deliveredAt: Date,
   trackingNumber: String,
+  fulfillmentMethod: {
+    type: String,
+    enum: ['pending', 'shiprocket', 'manual'],
+    default: 'pending',
+  },
   shiprocketOrderId: String,
   shiprocketShipmentId: String,
+  shiprocketStatus: String,
   awbCode: String,
   courierName: String,
+  shipmentEvents: [{
+    status: String,
+    description: String,
+    location: String,
+    occurredAt: { type: Date, default: Date.now },
+    raw: mongoose.Schema.Types.Mixed,
+  }],
   cancelledAt: Date,
   cancellationReason: String,
   refundStatus: {
