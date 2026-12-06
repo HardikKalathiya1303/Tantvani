@@ -70,11 +70,12 @@ exports.updateOrderToPaid = async (req, res) => {
 };
 
 exports.getAllOrders = async (req, res) => {
-  const { page = 1, limit = 20, status, search, paymentMethod, isPaid, dateRange, sort } = req.query;
+  const { page = 1, limit = 20, status, search, paymentMethod, isPaid, dateRange, sort, fulfillmentMethod } = req.query;
   const query = {};
 
   if (status && status !== 'all') query.orderStatus = status;
   if (paymentMethod && paymentMethod !== 'all') query.paymentMethod = paymentMethod;
+  if (fulfillmentMethod && fulfillmentMethod !== 'all') query.fulfillmentMethod = fulfillmentMethod;
   if (isPaid !== undefined && isPaid !== '' && isPaid !== 'all') {
     query.isPaid = isPaid === 'true';
   }

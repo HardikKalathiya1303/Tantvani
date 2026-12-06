@@ -368,6 +368,7 @@ export default function OrdersPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [fulfillmentFilter, setFulfillmentFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
   const [paidFilter, setPaidFilter] = useState('');
   const [dateRange, setDateRange] = useState('');
@@ -385,6 +386,7 @@ export default function OrdersPage() {
   const activeFiltersCount = [
     debouncedSearch,
     statusFilter,
+    fulfillmentFilter,
     paymentFilter,
     paidFilter,
     dateRange,
@@ -395,6 +397,7 @@ export default function OrdersPage() {
     setSearch('');
     setDebouncedSearch('');
     setStatusFilter('');
+    setFulfillmentFilter('');
     setPaymentFilter('');
     setPaidFilter('');
     setDateRange('');
@@ -403,10 +406,11 @@ export default function OrdersPage() {
   };
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-orders', statusFilter, debouncedSearch, paymentFilter, paidFilter, dateRange, sortBy, page],
+    queryKey: ['admin-orders', statusFilter, fulfillmentFilter, debouncedSearch, paymentFilter, paidFilter, dateRange, sortBy, page],
     queryFn: () => api.get('/orders/admin/all', {
       params: {
         status: statusFilter || undefined,
+        fulfillmentMethod: fulfillmentFilter || undefined,
         search: debouncedSearch || undefined,
         paymentMethod: paymentFilter || undefined,
         isPaid: paidFilter !== '' ? paidFilter : undefined,
@@ -443,7 +447,7 @@ export default function OrdersPage() {
 
       {/* Filter Toolbar */}
       <div className="card p-4 border border-gray-200 bg-white shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
           {/* Search */}
           <div className="lg:col-span-2 relative">
             <input
@@ -466,6 +470,20 @@ export default function OrdersPage() {
               {STATUS_OPTIONS.map(s => (
                 <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
               ))}
+            </select>
+          </div>
+
+          {/* Fulfillment Method Filter */}
+          <div>
+            <select
+              value={fulfillmentFilter}
+              onChange={e => { setFulfillmentFilter(e.target.value); setPage(1); }}
+              className="input w-full text-xs"
+            >
+              <option value="">All Fulfillment</option>
+              <option value="pending">Not Decided Yet</option>
+              <option value="shiprocket">Shiprocket</option>
+              <option value="manual">Manual</option>
             </select>
           </div>
 
@@ -553,7 +571,7 @@ export default function OrdersPage() {
           <table className="w-full">
             <thead className="bg-[#FAF6EE] border-b border-[#DDD0BC]/60 font-jost text-[10px] tracking-[0.15em] uppercase text-[#6B2732] font-semibold">
               <tr>
-                {['Order ID', 'Customer', 'Items', 'Total', 'Payment', 'Status', 'Date', 'Action'].map(h => (
+                {['Order ID', 'Customer', 'Items', 'Total', 'Payment', 'Status', 'Fulfillment', 'Date', 'Action'].map(h => (
                   <th key={h} className="px-5 py-3.5 text-left">{h}</th>
                 ))}
               </tr>
@@ -561,11 +579,11 @@ export default function OrdersPage() {
             <tbody className="divide-y divide-gray-50 font-karla">
               {isLoading ? (
                 [...Array(10)].map((_, i) => (
-                  <tr key={i}><td colSpan={8} className="px-5 py-4"><div className="h-10 shimmer rounded" /></td></tr>
+                  <tr key={i}><td colSpan={9} className="px-5 py-4"><div className="h-10 shimmer rounded" /></td></tr>
                 ))
               ) : data?.orders?.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center">
+                  <td colSpan={9} className="px-5 py-16 text-center">
                     <Package className="w-10 h-10 text-gray-300 mx-auto mb-2" />
                     <p className="font-karla text-gray-600 font-medium">No orders matched the selected filters</p>
                     {activeFiltersCount > 0 && (
@@ -622,6 +640,20 @@ export default function OrdersPage() {
                       <span className={`font-jost text-[9px] tracking-wide uppercase px-2.5 py-1 rounded font-medium ${STATUS_COLORS[o.orderStatus] || 'bg-gray-100 text-gray-700'}`}>
                         {o.orderStatus}
                       </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex flex-col gap-1">
+                        <span className={`font-jost text-[9px] tracking-wide uppercase px-2.5 py-1 rounded w-fit font-medium border ${
+                          o.fulfillmentMethod === 'shiprocket' ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                          : o.fulfillmentMethod === 'manual' ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          : 'bg-gray-100 text-gray-500 border-gray-200'
+                        }`}>
+                          {o.fulfillmentMethod === 'shiprocket' ? 'Shiprocket' : o.fulfillmentMethod === 'manual' ? 'Manual' : 'Not Decided'}
+                        </span>
+                        {o.courierName && (
+                          <span className="font-karla text-[11px] text-gray-400">{o.courierName}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-5 py-4">
                       <span className="font-karla text-xs text-gray-500">
