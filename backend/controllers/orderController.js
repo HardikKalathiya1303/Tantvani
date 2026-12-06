@@ -237,8 +237,11 @@ exports.shiprocketWebhook = async (req, res) => {
   const awb = payload.awb || payload.awb_code;
   const rawStatus = payload.current_status || payload.shipment_status || payload.status;
 
+  // Always ack with 200 for anything we can't match (Shiprocket's own "Test Webhook"
+  // button sends a sample/dummy order_id and treats any non-2xx as "endpoint unreachable").
+  // Only an auth failure above should ever return non-2xx.
   if (!shiprocketOrderId && !awb) {
-    return res.status(400).json({ success: false, message: 'Missing order_id/awb in payload' });
+    return res.json({ success: true, ignored: true, message: 'Missing order_id/awb in payload' });
   }
 
   const order = shiprocketOrderId
@@ -246,7 +249,7 @@ exports.shiprocketWebhook = async (req, res) => {
     : await Order.findOne({ awbCode: awb });
 
   if (!order) {
-    return res.status(404).json({ success: false, message: 'Order not found for this shipment' });
+    return res.json({ success: true, ignored: true, message: 'No matching order for this shipment' });
   }
 
   const mappedStatus = shiprocket.mapOrderStatus(rawStatus);
