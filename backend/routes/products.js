@@ -12,8 +12,8 @@ router.get('/featured', getFeaturedProducts);
 router.get('/new-arrivals', getNewArrivals);
 router.get('/bestsellers', getBestsellers);
 router.get('/:slug', getProduct);
-router.post('/', protect, adminOnly, upload.array('images', 10), createProduct);
-router.put('/:id', protect, adminOnly, upload.array('images', 10), updateProduct);
+router.post('/', protect, adminOnly, upload.array('images', 40), createProduct);
+router.put('/:id', protect, adminOnly, upload.array('images', 40), updateProduct);
 router.delete('/:id', protect, adminOnly, deleteProduct);
 router.post('/:id/reviews', protect, addReview);
 
